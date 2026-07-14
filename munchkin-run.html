@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>MUNCHKIN RUN! 🐾</title>
+<style>
+  :root{
+    --sky1:#0d0630; --sky2:#3b1f6e; --candy:#f368e0; --mint:#55efc4;
+    --gold:#f6b93b; --white:#fff7ec;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  html,body{height:100%;}
+  body{
+    background: var(--sky1);
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    font-family:'Courier New', monospace; font-weight:bold;
+    color:var(--white); overflow:hidden; touch-action:manipulation;
+  }
+  h1{
+    font-size:clamp(18px,4vw,32px); letter-spacing:4px; margin:10px 0 2px;
+    color:var(--gold);
+    text-shadow: 3px 3px 0 #e55039, 6px 6px 0 #3b1f6e;
+  }
+  .sub{font-size:clamp(10px,2vw,13px); color:var(--candy); letter-spacing:2px; margin-bottom:8px; text-align:center; padding:0 10px;}
+  #wrap{position:relative; width:min(96vw,900px);}
+  canvas{
+    width:100%; display:block; image-rendering:pixelated;
+    border:4px solid var(--gold); border-radius:6px;
+    box-shadow: 0 0 0 4px #3b1f6e, 0 12px 40px rgba(243,104,224,.35);
+    background:linear-gradient(var(--sky1), var(--sky2));
+    cursor:pointer;
+  }
+  #hud{display:flex; gap:10px; margin-top:10px; flex-wrap:wrap; justify-content:center;}
+  button{
+    font-family:inherit; font-weight:bold; font-size:12px; letter-spacing:1px;
+    padding:10px 14px; border:3px solid var(--gold); border-radius:4px;
+    background:#3b1f6e; color:var(--white); cursor:pointer;
+    box-shadow:3px 3px 0 #0d0630;
+  }
+  button:active{transform:translate(2px,2px); box-shadow:1px 1px 0 #0d0630;}
+  button.evee{border-color:#8d99ae;}
+  .hint{font-size:10px; color:#a29bfe; margin-top:8px; letter-spacing:1px; text-align:center; padding:0 12px; line-height:1.6;}
+  @media (prefers-reduced-motion: reduce){ canvas{box-shadow:none;} }
+</style>
+</head>
+<body>
+<h1>★ MUNCHKIN RUN! ★</h1>
+<div class="sub">eat the snacks · dodge the laundry · starring Nala &amp; Evee</div>
+<div id="wrap"><canvas id="game" width="960" height="360"></canvas></div>
+<div id="hud">
+  <button id="btnJump">⬆ JUMP (space / tap)</button>
+  <button id="btnChar" class="evee">😺 PLAY AS EVEE</button>
+  <button id="btnRestart">↻ RESTART</button>
+</div>
+<div class="hint">
+  SPACE / ↑ / tap = jump · press again mid-air = DOUBLE JUMP!<br>
+  EAT churus, drumsticks &amp; fish → NOM! she grows chonkier 🍗 · DODGE socks, cactuses &amp; laptops 🌵💻<br>
+  Sister on the track? TAP her — or press <b>E</b> for Evee ✨ / <b>N</b> for Nala 🍗 · <b>C</b> = switch cat · <b>R</b> = restart<br>
+  Evee's power: SPARKLE BLAST + triple jump + moon-gravity 🌙 · Nala's power: NOM-NADO (obstacles → snacks!)
+</div>
+
+<script>
+(() => {
+const cvs = document.getElementById('game');
+const ctx = cvs.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+const W = cvs.width, H = cvs.height;
+const GROUND_Y = H - 70;
+const PX = 4;
+
+/* ---------- PALETTE ---------- */
+const PAL = {
+  '.' : null,
+  // cats
+  'W':'#fff7ec', 'O':'#f4a259', 'B':'#7a5c45', 'D':'#4a3728',
+  'P':'#f8a5c2', 'E':'#f6b93b', 'K':'#1e1b2e',
+  'G':'#8d99ae', 'g':'#6c7a94', 'S':'#aab5c8',
+  // churu
+  'R':'#e55039', 'Y':'#f9ca24', 'w':'#ffffff',
+  // drumstick
+  'M':'#b3541e', 'm':'#8e3f12', 'N':'#f5f0e1',
+  // fish
+  'T':'#48dbfb', 't':'#0abde3', 'e':'#1e1b2e',
+  // sock
+  'p':'#f368e0', 'q':'#ffd3f2',
+  // cactus
+  'C':'#2ecc71', 'c':'#27ae60', 'F':'#e17055', 'f':'#c0392b',
+  // laptop
+  'L':'#a4b0be', 'l':'#57606f', 'V':'#48dbfb', 'v':'#1e272e'
+};
+
+/* ---------- CAT SPRITES ---------- */
+const NALA1 = [
+"......DD........OO....",
+".....DKD.......OKO....",
+".....DDDDDDOOOOOOO....",
+"....DDWWWWWWWWOOOO....",
+"...DDWEKWWWWEKWOOO....",
+"...DWWWWWPWWWWWWOO....",
+"...DWWWWWWWWWWWWO.....",
+"BB..WWWWWWWWWWWW......",
+"DBB.OOOWWWWWWBBB......",
+".DBBOOOOWWWWBBBBB.....",
+"..DBOOOOWWWWBBBBB.....",
+"....OOOOWWWWBBBB......",
+"....OO.WW..BB.WW......",
+"....OO.WW...BB.WW.....",
+];
+const NALA2 = [
+"......DD........OO....",
+".....DKD.......OKO....",
+".....DDDDDDOOOOOOO....",
+"....DDWWWWWWWWOOOO....",
+"...DDWEKWWWWEKWOOO....",
+"...DWWWWWPWWWWWWOO....",
+"...DWWWWWWWWWWWWO.....",
+"BB..WWWWWWWWWWWW......",
+"DBB.OOOWWWWWWBBB......",
+".DBBOOOOWWWWBBBBB.....",
+"..DBOOOOWWWWBBBBB.....",
+"....OOOOWWWWBBBB......",
+".....WW.OO..WW.BB.....",
+"....WW..OO.WW..BB.....",
+];
+const NALAJ = [
+"......DD........OO....",
+".....DKD.......OKO....",
+".....DDDDDDOOOOOOO....",
+"....DDWWWWWWWWOOOO....",
+"...DDWEKWWWWEKWOOO....",
+"...DWWWWWPWWWWWWOO....",
+"...DWWWWWWWWWWWWO.....",
+"BB..WWWWWWWWWWWW......",
+"DBB.OOOWWWWWWBBB......",
+".DBBOOOOWWWWBBBBB.....",
+"..DBOOOOWWWWBBBBB.....",
+"....OOOOWWWWBBBB......",
+".....OOWW..WWBB.......",
+"......................",
+];
+const EVEE1 = [
+".....GG........GG.....",
+"....GSG........GSG....",
+"....GGGGGGGGGGGGGG....",
+"...GGGGGGGGGGGGGGG....",
+"..GGGEKGGGGGGEKGGG....",
+"..GGGGGGgGGGGGGGGG....",
+"..GGGGGGGGGGGGGGG.....",
+"gg.GGGGGGGGGGGGG......",
+"Ggg.GGGGGGGGGGGG......",
+".GggGGGGGGGGGGGGG.....",
+"..GgGGGGGGGGGGGGG.....",
+"....GGGGGGGGGGGG......",
+"....GG.GG..GG.GG......",
+"....GG.GG...GG.GG.....",
+];
+const EVEE2 = [
+".....GG........GG.....",
+"....GSG........GSG....",
+"....GGGGGGGGGGGGGG....",
+"...GGGGGGGGGGGGGGG....",
+"..GGGEKGGGGGGEKGGG....",
+"..GGGGGGgGGGGGGGGG....",
+"..GGGGGGGGGGGGGGG.....",
+"gg.GGGGGGGGGGGGG......",
+"Ggg.GGGGGGGGGGGG......",
+".GggGGGGGGGGGGGGG.....",
+"..GgGGGGGGGGGGGGG.....",
+"....GGGGGGGGGGGG......",
+".....GG.GG.GG..GG.....",
+"....GG..GG..GG..GG....",
+];
+const EVEEJ = EVEE1.slice(0,12).concat(["....GGGG..GGGG........","......................"]);
+const EVEE_SIT = [
+".....GG......GG.....",
+"....GSG......GSG....",
+"....GGGGGGGGGGGG....",
+"...GGGGGGGGGGGGGG...",
+"..GGEKGGGGGGEKGGG...",
+"..GGGGGGgGGGGGGGG...",
+"..GGGGGGGGGGGGGGG...",
+"...GGGGGGGGGGGGGG...",
+"..GGGGGGGGGGGGGGGg..",
+".GGGGGGGGGGGGGGGGgg.",
+".GGGGGGGGGGGGGGGGGg.",
+".GGgg.GGgg..GGgg....",
+];
+const NALA_SIT = [
+".....DD......OO.....",
+"....DKD......OKO....",
+"....DDDWWWWWOOOO....",
+"...DDWWWWWWWWOOOO...",
+"..DWEKWWWWWWEKWOO...",
+"..DWWWWWPWWWWWWOO...",
+"..DWWWWWWWWWWWWWW...",
+"...WWWWWWWWWWWWWW...",
+"..OOOOWWWWWWBBBBBB..",
+".OOOOOWWWWWWBBBBBBB.",
+".OOOOOWWWWWWBBBBBBD.",
+".OOWW.WWWW..BBWW....",
+];
+
+/* ---------- TREATS (edible!) ---------- */
+const CHURU = [
+"....YY....",
+"...YRRY...",
+"...RRRR...",
+"...RwwR...",
+"...RRRR...",
+"...RwwR...",
+"...RRRR...",
+"...RRRR...",
+"...YRRY...",
+"....YY....",
+];
+const DRUM = [
+"...MMM....",
+"..MMMMM...",
+".MMMMMMM..",
+".MmMMMMM..",
+".MMMMMM...",
+"..MMMM....",
+"...NN.....",
+"...NN.....",
+"..N..N....",
+];
+const FISH = [
+"......TT.....t..",
+"...TTTTTTT..tt..",
+"..TTeTTTTTTttt..",
+".TTTTTTTTTTtt...",
+"..TTTTTTTTTttt..",
+"...TTTTTTT..tt..",
+"......TT.....t..",
+];
+
+/* ---------- OBSTACLES ---------- */
+const SOCK = [
+"..qqq....",
+"..pqp....",
+"..ppp....",
+"..qqq....",
+"..ppp....",
+"..pppp...",
+"..ppppp..",
+"...qqqq..",
+"...pppp..",
+];
+const CACTUS = [
+"....CC....",
+"....CC..C.",
+".C..CC..C.",
+".C..CC..C.",
+".CCCCCCCC.",
+"....CC....",
+"....cC....",
+"....CC....",
+"...FFFF...",
+"..FfFFfF..",
+"..FFFFFF..",
+];
+const LAPTOP = [
+".....lllllllll..",
+".....lVVVVVVVl..",
+".....lVvvVVVVl..",
+".....lVVVVvVVl..",
+".....lVVVVVVVl..",
+".....lllllllll..",
+"..LLLLLLLLLLLLL.",
+".LLLlLlLlLlLLLL.",
+"LLLLLLLLLLLLLLLL",
+];
+
+function drawSprite(sprite, x, y, px){
+  for(let r=0;r<sprite.length;r++){
+    const row = sprite[r];
+    for(let c=0;c<row.length;c++){
+      const col = PAL[row[c]];
+      if(!col) continue;
+      ctx.fillStyle = col;
+      ctx.fillRect(x+c*px, y+r*px, px, px);
+    }
+  }
+}
+const sprSize = (s,px) => ({w:s[0].length*px, h:s.length*px});
+
+/* ---------- SKY ---------- */
+const stars = Array.from({length:60},()=>({x:Math.random()*W, y:Math.random()*(GROUND_Y-90), s:Math.random()<.3?3:2, tw:Math.random()*Math.PI*2}));
+const planets = [
+  {x:W*0.8, y:55, r:16, c:'#e77f67', ring:true,  rc:'#f6b93b'},
+  {x:W*0.25,y:40, r:10, c:'#48dbfb', ring:false},
+  {x:W*0.55,y:85, r:7,  c:'#a29bfe', ring:true,  rc:'#f368e0'},
+];
+const RAINBOW = ['#e55039','#f6b93b','#f9ca24','#55efc4','#48dbfb','#a29bfe'];
+let rainbows = [{x:W*0.4,y:120},{x:W*1.1,y:70}];
+
+function drawSky(t, speed){
+  for(const s of stars){
+    const a = 0.5 + 0.5*Math.sin(t/300 + s.tw);
+    ctx.fillStyle = `rgba(255,247,236,${a})`;
+    ctx.fillRect(s.x, s.y, s.s, s.s);
+    if(s.s===3){ ctx.fillRect(s.x-2,s.y+1,1,1); ctx.fillRect(s.x+4,s.y+1,1,1); }
+  }
+  for(const p of planets){
+    for(let dy=-p.r;dy<=p.r;dy+=3) for(let dx=-p.r;dx<=p.r;dx+=3){
+      if(dx*dx+dy*dy<=p.r*p.r){ ctx.fillStyle=p.c; ctx.fillRect(p.x+dx,p.y+dy,3,3); }
+    }
+    ctx.fillStyle='rgba(255,255,255,.35)';
+    ctx.fillRect(p.x-p.r/2, p.y-p.r/2, 4, 4);
+    if(p.ring){ ctx.fillStyle=p.rc; ctx.fillRect(p.x-p.r-8, p.y+2, p.r*2+16, 3); }
+  }
+  for(const rb of rainbows){
+    rb.x -= speed*0.25;
+    if(rb.x < -160) { rb.x = W + 100 + Math.random()*200; rb.y = 50+Math.random()*90; }
+    RAINBOW.forEach((c,i)=>{
+      ctx.fillStyle=c;
+      for(let a=0;a<=Math.PI;a+=0.06){
+        const rr = 52 - i*6;
+        ctx.fillRect(rb.x + Math.cos(a)*rr, rb.y - Math.sin(a)*rr*0.7, 5, 5);
+      }
+    });
+  }
+}
+
+/* ---------- GROUND (color changes on every landing!) ---------- */
+const GROUND_PALS = [
+  {top:'#55efc4', mid:'#0abde3', base:'#6c5ce7', spk:'#f368e0'},
+  {top:'#f368e0', mid:'#e55039', base:'#3b1f6e', spk:'#f9ca24'},
+  {top:'#f9ca24', mid:'#f4a259', base:'#8e3f12', spk:'#55efc4'},
+  {top:'#48dbfb', mid:'#6c5ce7', base:'#0d2660', spk:'#fff7ec'},
+  {top:'#a29bfe', mid:'#f368e0', base:'#4a2a7a', spk:'#48dbfb'},
+  {top:'#2ecc71', mid:'#27ae60', base:'#145a32', spk:'#f9ca24'},
+  {top:'#ff9ff3', mid:'#f368e0', base:'#b53471', spk:'#fff7ec'},
+];
+function drawGround(offset, pal){
+  ctx.fillStyle=pal.top;  ctx.fillRect(0,GROUND_Y,W,8);
+  ctx.fillStyle=pal.mid;  ctx.fillRect(0,GROUND_Y+8,W,6);
+  ctx.fillStyle=pal.base; ctx.fillRect(0,GROUND_Y+14,W,H-GROUND_Y-14);
+  ctx.fillStyle=pal.spk;
+  for(let i=0;i<24;i++){
+    const x = ((i*97 - offset) % (W+40) + W+40) % (W+40) - 20;
+    ctx.fillRect(x, GROUND_Y+22+(i%3)*12, 5, 5);
+  }
+}
+
+/* ---------- STATE ---------- */
+let state, char = 'nala';
+function reset(){
+  state = {
+    t:0, speed:3.8, score:0, hi: state ? Math.max(state.hi, state.score|0) : 0,
+    y:GROUND_Y, vy:0, jumps:0, onGround:true,
+    obstacles:[], treats:[], nextObst:70, nextTreat:40, groundOff:0,
+    over:false, started:false,
+    grow:1, snacks:0, groundPal:0,
+    speech:null, chatterIn:200,
+    starPower:0, sparkles:[], msg:'', msgT:0, frame:0
+  };
+}
+reset();
+
+const OBST_SPRITES = {sock:SOCK, cactus:CACTUS, laptop:LAPTOP, evee:EVEE_SIT, nala:NALA_SIT};
+const TREAT_SPRITES = {churu:CHURU, drum:DRUM, fish:FISH};
+const NOMS = ['NOM!','MLEM!','CHOMP!','YUM!','SLURP!'];
+
+function spawnObstacle(){
+  const roll = Math.random();
+  const cameo = char==='evee' ? 'nala' : 'evee';   // the OTHER sister visits the track
+  let type = roll<.28?'sock':roll<.55?'cactus':roll<.82?'laptop':cameo;
+  const s = sprSize(OBST_SPRITES[type], PX);
+  state.obstacles.push({type, x:W+20, y:GROUND_Y - s.h + 6, w:s.w, h:s.h, sprite:OBST_SPRITES[type]});
+}
+function spawnTreat(){
+  const keys = Object.keys(TREAT_SPRITES);
+  const type = keys[Math.floor(Math.random()*keys.length)];
+  const s = sprSize(TREAT_SPRITES[type], PX);
+  // some on the ground, some floating at jump height
+  const floaty = Math.random() < 0.45;
+  const y = floaty ? GROUND_Y - s.h - (40 + Math.random()*55) : GROUND_Y - s.h + 6;
+  state.treats.push({type, x:W+20, y, w:s.w, h:s.h, sprite:TREAT_SPRITES[type], bob:Math.random()*Math.PI*2, floaty});
+}
+
+function playerSprites(){ return char==='nala' ? [NALA1,NALA2,NALAJ] : [EVEE1,EVEE2,EVEEJ]; }
+
+function jump(){
+  if(state.over || !state.started){ start(); return; }
+  const maxJumps = char==='evee' ? 3 : 2;   // everyone double-jumps; Evee triple!
+  if(state.jumps < maxJumps){
+    state.vy = state.jumps===0 ? -13.5 : -11;
+    state.jumps++; state.onGround=false;
+    if(state.jumps>=2) burst(110, state.y-40, 8, state.jumps===3?'#f368e0':'#8d99ae');
+  }
+}
+function start(){ if(state.over) reset(); state.started = true; }
+
+function burst(x,y,n,color){
+  for(let i=0;i<n;i++) state.sparkles.push({
+    x,y, vx:(Math.random()-.5)*6, vy:-Math.random()*6-1,
+    life:40+Math.random()*20, c: color||RAINBOW[i%6]
+  });
+}
+function blast(who){
+  if(who==='evee'){
+    // Evee: sparkle everything away
+    for(const o of state.obstacles) burst(o.x+o.w/2, o.y, 10);
+    state.obstacles = [];
+    state.msg = '✨ EVEE SPARKLE BLAST! +50 ✨';
+  } else {
+    // Nala: NOM-NADO — obstacles become snacks!!
+    for(const o of state.obstacles){
+      burst(o.x+o.w/2, o.y, 8, '#f9ca24');
+      const keys = Object.keys(TREAT_SPRITES);
+      const type = keys[Math.floor(Math.random()*keys.length)];
+      const s = sprSize(TREAT_SPRITES[type], PX);
+      state.treats.push({type, x:o.x, y:GROUND_Y - s.h + 6, w:s.w, h:s.h, sprite:TREAT_SPRITES[type], bob:Math.random()*Math.PI*2, floaty:false});
+    }
+    state.obstacles = [];
+    state.msg = '🍗 NALA NOM-NADO! everything is food now! +50 🍗';
+  }
+  state.starPower = 240;
+  state.score += 50;
+  state.msgT = 120;
+  say(who);
+}
+
+/* ---------- KITTY CHATTER (signature styles!) ---------- */
+// Nala: hungry chaos gremlin, lowercase, food-motivated
+const NALA_SAYS = [
+  'mlem!', 'zoomies!!', "i'm baby", 'feed me hooman', 'wheee~',
+  'catch me!', 'snack time?', 'i regret nothing',
+  'short legs, big dreams', 'pspsps yourself', 'nyoom!', 'more churu pls',
+  'chonk is a lifestyle', 'did someone say fish?', 'that sock started it',
+  'run now, nap later', 'i licked it so it\u2019s mine', '5 more snacks pls'
+];
+// Evee: sparkly baby-sister magic, tildes and stardust
+const EVEE_SAYS = [
+  'sparkle power!! ✨', 'big sis, watch this!', 'pew pew ✨', 'baby sister magic!',
+  "you're welcome~", 'bippity boppity!', 'tiny but mighty!', 'glitter everything! ✨',
+  'moon gravity, activate~', 'my eyes are SO big', 'flooooat ✨', 'wand? i AM the wand'
+];
+function say(who){
+  const pool = who==='evee' ? EVEE_SAYS : NALA_SAYS;
+  state.speech = { who, text: pool[Math.floor(Math.random()*pool.length)], t: 110 };
+}
+function drawSpeech(px, py, ps){
+  const sp = state.speech;
+  if(!sp || sp.t<=0) return;
+  sp.t--;
+  ctx.font = 'bold 15px monospace';
+  const tw = ctx.measureText(sp.text).width;
+  const isPlayer = sp.who===char;               // speaker is the cat you're playing
+  const isEvee = sp.who==='evee';
+  const bx = isPlayer ? Math.min(px + ps.w - 4, W - tw - 30) : W/2 - tw/2 - 12;
+  const by = isPlayer ? Math.max(14, py - 44) : 108;
+  const bw = tw + 24, bh = 30;
+  // pixel bubble — gold trim for Nala, silver for Evee
+  ctx.fillStyle = isEvee ? '#dfe6f2' : '#fff7ec';
+  ctx.fillRect(bx, by, bw, bh);
+  ctx.fillStyle = isEvee ? '#8d99ae' : '#f6b93b';
+  ctx.fillRect(bx, by, bw, 3); ctx.fillRect(bx, by+bh-3, bw, 3);
+  ctx.fillRect(bx, by, 3, bh); ctx.fillRect(bx+bw-3, by, 3, bh);
+  // tail (only when hovering over the player)
+  if(isPlayer){
+    ctx.fillStyle = isEvee ? '#dfe6f2' : '#fff7ec';
+    ctx.fillRect(bx+10, by+bh, 8, 5); ctx.fillRect(bx+12, by+bh+5, 5, 4);
+  }
+  ctx.fillStyle = '#1e1b2e'; ctx.textAlign='left';
+  ctx.fillText(sp.text, bx+12, by+20);
+}
+
+/* ---------- INPUT ---------- */
+function canvasPos(e){
+  const r = cvs.getBoundingClientRect();
+  const t = e.touches ? e.touches[0] : e;
+  return {x:(t.clientX-r.left)*(W/r.width), y:(t.clientY-r.top)*(H/r.height)};
+}
+function press(e){
+  if(e.cancelable) e.preventDefault();
+  const p = canvasPos(e);
+  if(state.started && !state.over){
+    for(const o of state.obstacles){
+      if((o.type==='evee'||o.type==='nala') && p.x>o.x-14 && p.x<o.x+o.w+14 && p.y>o.y-14 && p.y<o.y+o.h+14){
+        blast(o.type); return;
+      }
+    }
+  }
+  jump();
+}
+cvs.addEventListener('mousedown', e=>{ press(e); cvs.focus(); });
+cvs.addEventListener('touchstart', press, {passive:false});
+cvs.setAttribute('tabindex','0');
+window.addEventListener('load', ()=>cvs.focus());
+
+// keyboard: listen on window (capture) so it works no matter what has focus
+window.addEventListener('keydown', e=>{
+  if(e.code==='Space'||e.code==='ArrowUp'||e.key===' '){ e.preventDefault(); jump(); }
+  if(e.key==='e'||e.key==='E'){ e.preventDefault(); keyBlast('evee'); }
+  if(e.key==='n'||e.key==='N'){ e.preventDefault(); keyBlast('nala'); }
+  if(e.key==='c'||e.key==='C') toggleChar();
+  if(e.key==='r'||e.key==='R') reset();
+}, true);
+
+// E / N = tap that sister from the keyboard (works if she's anywhere on screen)
+function keyBlast(who){
+  if(!state.started || state.over) return;
+  if(state.obstacles.some(o=>o.type===who)) blast(who);
+}
+
+// buttons blur themselves so spacebar never gets swallowed by a focused button
+function wireBtn(id, fn){
+  const b = document.getElementById(id);
+  b.addEventListener('click', ()=>{ fn(); b.blur(); cvs.focus(); });
+}
+wireBtn('btnJump', jump);
+wireBtn('btnRestart', reset);
+function toggleChar(){
+  char = char==='nala' ? 'evee' : 'nala';
+  document.getElementById('btnChar').textContent = char==='nala' ? '😺 PLAY AS EVEE' : '🐱 PLAY AS NALA';
+  reset();
+}
+wireBtn('btnChar', toggleChar);
+
+/* ---------- LOOP ---------- */
+function loop(t){
+  requestAnimationFrame(loop);
+  ctx.clearRect(0,0,W,H);
+  const g = ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#0d0630'); g.addColorStop(1,'#3b1f6e');
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+
+  drawSky(t, state.started&&!state.over ? state.speed : 0.5);
+  drawGround(state.groundOff, GROUND_PALS[state.groundPal]);
+
+  const [F1,F2,FJ] = playerSprites();
+  const px_scale = PX * state.grow;              // kitty grows!
+  const ps = sprSize(F1, px_scale);
+  const px = 90, py = state.y - ps.h + 6;
+
+  if(state.started && !state.over){
+    state.t++; state.frame++;
+    state.speed = 3.8 + Math.min(3.5, state.t/1500);
+    state.score += 0.12 * state.speed;
+    state.groundOff += state.speed;
+
+    const grav = char==='evee' ? 0.55 : 0.8;
+    state.vy += grav;
+    state.y += state.vy;
+    if(state.y >= GROUND_Y){
+      const wasAirborne = !state.onGround;
+      state.y=GROUND_Y; state.vy=0; state.jumps=0; state.onGround=true;
+      if(wasAirborne){
+        // LANDING! new floor color + little dust pop
+        let next;
+        do { next = Math.floor(Math.random()*GROUND_PALS.length); } while(next===state.groundPal);
+        state.groundPal = next;
+        burst(110, GROUND_Y+4, 5, GROUND_PALS[next].top);
+      }
+    }
+
+    // random Nala/Evee chatter while running
+    if(--state.chatterIn <= 0){
+      say(char);
+      state.chatterIn = 240 + Math.random()*320;
+    }
+
+    if(--state.nextObst <= 0){
+      spawnObstacle();
+      state.nextObst = 60 + Math.random()*75 - state.speed*3;
+    }
+    if(--state.nextTreat <= 0){
+      spawnTreat();
+      state.nextTreat = 45 + Math.random()*90;
+    }
+
+    for(const o of state.obstacles) o.x -= state.speed;
+    for(const o of state.treats)    o.x -= state.speed;
+    state.obstacles = state.obstacles.filter(o=>o.x > -o.w-20);
+    state.treats    = state.treats.filter(o=>o.x > -o.w-20);
+
+    // EAT treats — grow chonkier
+    for(const tr of state.treats){
+      if(tr.eaten) continue;
+      if(px < tr.x+tr.w && px+ps.w > tr.x && py < tr.y+tr.h && py+ps.h > tr.y){
+        tr.eaten = true;
+        state.snacks++;
+        state.grow = Math.min(2.0, state.grow + 0.09);
+        state.score += 10;
+        burst(tr.x+tr.w/2, tr.y, 8, '#f9ca24');
+        state.msg = NOMS[Math.floor(Math.random()*NOMS.length)] + ' +10';
+        state.msgT = 45;
+      }
+    }
+    state.treats = state.treats.filter(tr=>!tr.eaten);
+
+    if(state.starPower>0) state.starPower--;
+    else {
+      for(const o of state.obstacles){
+        const pad=8;
+        if(px+pad < o.x+o.w-pad && px+ps.w-pad > o.x+pad &&
+           py+pad < o.y+o.h-pad && py+ps.h-pad > o.y+pad){
+          state.over = true;
+          burst(px+ps.w/2, py, 14);
+        }
+      }
+    }
+  }
+
+  // treats (bobbing if floaty)
+  for(const tr of state.treats){
+    const by = tr.floaty ? tr.y + Math.sin(t/200 + tr.bob)*5 : tr.y;
+    drawSprite(tr.sprite, tr.x, by, PX);
+    const a = 0.3+0.3*Math.sin(t/180+tr.bob);
+    ctx.fillStyle=`rgba(249,202,36,${a})`;
+    ctx.fillRect(tr.x-3, by-3, 3,3); ctx.fillRect(tr.x+tr.w, by+tr.h, 3,3);
+  }
+
+  // obstacles
+  for(const o of state.obstacles){
+    drawSprite(o.sprite, o.x, o.y, PX);
+    if(o.type==='evee'||o.type==='nala'){
+      const a = 0.4+0.4*Math.sin(t/150);
+      ctx.strokeStyle=`rgba(246,185,59,${a})`; ctx.lineWidth=3;
+      ctx.strokeRect(o.x-6,o.y-6,o.w+12,o.h+12);
+      ctx.fillStyle=`rgba(246,185,59,${a})`;
+      ctx.font='16px monospace'; ctx.textAlign='center';
+      ctx.fillText(o.type==='evee'?'TAP or [E]!':'TAP or [N]!', o.x+o.w/2, o.y-12);
+    }
+  }
+
+  // player
+  if(state.starPower>0){
+    ctx.fillStyle = RAINBOW[Math.floor(t/80)%6];
+    ctx.fillRect(px-5, py-5, ps.w+10, ps.h+10);
+  }
+  const runFrame = state.onGround ? (Math.floor(state.frame/6)%2?F1:F2) : FJ;
+  drawSprite(runFrame, px, py, px_scale);
+
+  // sparkles
+  for(const s of state.sparkles){
+    s.x+=s.vx; s.y+=s.vy; s.vy+=0.2; s.life--;
+    ctx.fillStyle=s.c; ctx.fillRect(s.x,s.y,4,4);
+  }
+  state.sparkles = state.sparkles.filter(s=>s.life>0);
+
+  // speech bubble
+  drawSpeech(px, py, ps);
+
+  // HUD
+  ctx.fillStyle='#fff7ec'; ctx.font='bold 20px monospace'; ctx.textAlign='right';
+  ctx.fillText('SCORE '+String(Math.floor(state.score)).padStart(5,'0'), W-16, 30);
+  ctx.fillStyle='#f6b93b';
+  ctx.fillText('HI '+String(Math.floor(state.hi)).padStart(5,'0'), W-16, 54);
+  ctx.textAlign='left'; ctx.fillStyle='#a29bfe';
+  ctx.fillText((char==='nala'?'♥ NALA (2x jump)':'♥ EVEE (3x jump!)'), 16, 30);
+  ctx.fillStyle='#f9ca24';
+  ctx.fillText('🍗 SNACKS '+state.snacks+'  CHONK '+Math.round(state.grow*100)+'%', 16, 54);
+  if(state.starPower>0){ ctx.fillStyle=RAINBOW[Math.floor(t/80)%6]; ctx.fillText('★ STAR POWER ★',16,78); }
+
+  if(state.msgT>0){
+    state.msgT--;
+    ctx.fillStyle='#f9ca24'; ctx.font='bold 22px monospace'; ctx.textAlign='center';
+    ctx.fillText(state.msg, W/2, 90);
+  }
+  if(!state.started){
+    ctx.fillStyle='#fff7ec'; ctx.font='bold 26px monospace'; ctx.textAlign='center';
+    ctx.fillText('TAP or SPACE to start!', W/2, H/2-20);
+    ctx.font='16px monospace'; ctx.fillStyle='#f368e0';
+    ctx.fillText('Eat churus, drumsticks & fish · dodge socks, cactuses & laptops!', W/2, H/2+10);
+  }
+  if(state.over){
+    state.hi = Math.max(state.hi, state.score);
+    ctx.fillStyle='rgba(13,6,48,.75)'; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#e55039'; ctx.font='bold 34px monospace'; ctx.textAlign='center';
+    ctx.fillText('GAME OVER 😿', W/2, H/2-32);
+    ctx.fillStyle='#fff7ec'; ctx.font='bold 18px monospace';
+    ctx.fillText('Score '+Math.floor(state.score)+'  ·  '+state.snacks+' snacks  ·  '+Math.round(state.grow*100)+'% chonk', W/2, H/2+4);
+    ctx.fillText('tap / space to try again', W/2, H/2+32);
+  }
+}
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
